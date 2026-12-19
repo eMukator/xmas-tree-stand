@@ -276,12 +276,20 @@ export function makeBuilder(wasm) {
       testScrew: () => screw(24, false) };
   }
 
+  // sit pro export: slouci vrcholy, ktere Manifold zdvojuje na hranach (mergeFromVert -> mergeToVert),
+  // aby STL i 3MF byly uzavrene (vodotesne) site
   function mesh(m) {
     const g = m.getMesh();
     const np = g.numProp, nv = g.vertProperties.length / np;
-    const pos = new Float32Array(nv * 3);
-    for (let i = 0; i < nv; i++) { pos[3 * i] = g.vertProperties[np * i]; pos[3 * i + 1] = g.vertProperties[np * i + 1]; pos[3 * i + 2] = g.vertProperties[np * i + 2]; }
-    return { pos, idx: new Uint32Array(g.triVerts), vol: m.volume(), bb: m.boundingBox() };
+    const to = new Uint32Array(nv); for (let i = 0; i < nv; i++) to[i] = i;
+    if (g.mergeFromVert) for (let i = 0; i < g.mergeFromVert.length; i++) to[g.mergeFromVert[i]] = g.mergeToVert[i];
+    const newId = new Int32Array(nv).fill(-1); let n = 0;
+    for (let i = 0; i < nv; i++) if (to[i] === i) newId[i] = n++;
+    const pos = new Float32Array(n * 3);
+    for (let i = 0; i < nv; i++) if (newId[i] >= 0) { const j = newId[i]; pos[3 * j] = g.vertProperties[np * i]; pos[3 * j + 1] = g.vertProperties[np * i + 1]; pos[3 * j + 2] = g.vertProperties[np * i + 2]; }
+    const tv = g.triVerts, idx = new Uint32Array(tv.length);
+    for (let i = 0; i < tv.length; i++) idx[i] = newId[to[tv[i]]];
+    return { pos, idx, vol: m.volume(), bb: m.boundingBox() };
   }
   return { build, mesh, free };
 }
@@ -328,4 +336,32 @@ export function zip(files) {
   const all = [...parts, ...central, new Uint8Array(e.buffer)], out = new Uint8Array(all.reduce((s, a) => s + a.length, 0));
   let p = 0; for (const a of all) { out.set(a, p); p += a.length; }
   return out;
+}
+
+// ZIP s kompresi deflate (CompressionStream v prohlizeci); bez podpory se ulozi bez komprese.
+export async function zipDeflate(files) {
+  const canDeflate = typeof CompressionStream !== "undefined";
+  const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+  for (const f of files) {
+    const name = enc.encode(f.name), raw = f.data, crc = crc32(raw);
+    let data = raw, method = 0;
+    if (canDeflate && raw.length > 256) {
+      const c = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+      if (c.length < raw.length) { data = c; method = 8; }
+    }
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(8, method, true); h.setUint32(14, crc, true);
+    h.setUint32(18, data.length, true); h.setUint32(22, raw.length, true); h.setUint16(26, name.length, true);
+    parts.push(new Uint8Array(h.buffer), name, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(10, method, true); c.setUint32(16, crc, true);
+    c.setUint32(20, data.length, true); c.setUint32(24, raw.length, true); c.setUint16(28, name.length, true); c.setUint32(42, off, true);
+    central.push(new Uint8Array(c.buffer), name);
+    off += 30 + name.length + data.length;
+  }
+  const cs = central.reduce((s, a) => s + a.length, 0);
+  const e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
+  e.setUint32(12, cs, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...central, new Uint8Array(e.buffer)]);
 }

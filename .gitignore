@@ -4,11 +4,6 @@ obj/
 publish/
 *.user
 .vs/
-# Python
-__pycache__/
-*.pyc
-python/out/
-python/lo/
 # OpenSCAD / exports
 *.stl
 *.3mf

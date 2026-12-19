@@ -1,6 +1,6 @@
 # Xmas Tree Stand Studio
 
-A parametric, 3D printable Christmas tree stand – with a web configurator (3D preview, printer-aware limits, STL download) and an OpenSCAD version for the **Customize** button on MakerWorld.
+A parametric, 3D printable Christmas tree stand – with a web configurator (3D preview, printer-aware limits, print plates as 3MF, STL download) and an OpenSCAD version for the **Customize** button on MakerWorld.
 
 ![Web configurator](docs/screenshot.png)
 
@@ -19,10 +19,16 @@ A parametric, 3D printable Christmas tree stand – with a web configurator (3D 
 |---|---|
 | `web/` | ASP.NET Core (.NET 10) app that serves the configurator. All geometry runs in the browser (WebAssembly), the server only delivers static files. |
 | `web/wwwroot/js/stojan.js` | The parametric model (JavaScript, [manifold-3d](https://github.com/elalish/manifold)). |
+| `web/wwwroot/js/plates.js` | Arranges the parts on the print plates of the selected printer and writes 3MF files. |
 | `makerworld/xmas_tree_stand.scad` | The same model in OpenSCAD for MakerWorld's Parametric Model Maker. |
-| `python/` | Reference model in Python (manifold3d) used to produce the original print plates. |
 
-The JavaScript, OpenSCAD and Python versions produce the same geometry (part volumes match within 0.5 %). If you change the design, change all three, or at least `stojan.js` and the `.scad` file.
+The JavaScript and OpenSCAD versions produce the same geometry (part volumes match within 0.5 %, the threads are compatible). If you change the design, change both.
+
+## Downloads in the web app
+
+- **Print plates (3MF)** – a ZIP with one 3MF file per plate. Parts are arranged automatically for the selected printer (2 mm margin, 5 mm gaps); the test pieces get their own plate. A text file lists what is on each plate. The 3MF files open in Bambu Studio, OrcaSlicer, PrusaSlicer and Cura.
+- **All parts (STL)** – a ZIP with one STL per part type and the parameters.
+- Single parts as STL.
 
 ## Web app – run locally
 
@@ -91,7 +97,9 @@ Print the **test pieces** first (dovetail slot + tongue, nut + short screw) and 
 
 ## Česky
 
-Parametrický stojan na vánoční stromek pro 3D tisk. Repozitář obsahuje webový konfigurátor (ASP.NET Core, .NET 10) a verzi v OpenSCADu pro tlačítko **Customize** na MakerWorldu.
+Parametrický stojan na vánoční stromek pro 3D tisk. Repozitář obsahuje webový konfigurátor (ASP.NET Core, .NET 10) a verzi v OpenSCADu pro tlačítko **Customize** na MakerWorldu. Geometrie se počítá v prohlížeči, server jen doručuje soubory.
+
+Web nabízí ke stažení **tiskové podložky (3MF)**, kde jsou díly automaticky rozmístěné pro vybranou tiskárnu a každá podložka je jeden soubor, dále **všechny díly jako STL** v ZIPu a jednotlivé díly.
 
 ### Nasazení na IIS
 

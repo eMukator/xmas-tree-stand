@@ -2,7 +2,8 @@
 import * as THREE from "../lib/three/three.module.js";
 import { OrbitControls } from "../lib/three/addons/controls/OrbitControls.js";
 import Module from "../lib/manifold/manifold.js";
-import { makeBuilder, DEFAULTS, stl, zip } from "./stojan.js";
+import { makeBuilder, DEFAULTS, stl, zipDeflate } from "./stojan.js";
+import { packPlates, plateModelXml, threeMfEntries } from "./plates.js";
 import { STRINGS } from "./i18n.js";
 import { CONFIG } from "./config.js";
 
@@ -271,13 +272,14 @@ const paramText = () => {
     `${t("printerTxt")} = ${pr && pr[2] ? pr[1] : t("customTxt")} (${BED.W} x ${BED.D} x ${BED.H} mm)`,
     ...KEYS.map((k) => `${k} = ${P[k]}`), "", ...lines.slice(1)].join("\r\n");
 };
-function genHi(keys) {
+function genMeshes(keys) {
   const b = B.build(P, "hi"), out = {};
-  try { for (const k of keys) out[k] = stl(B.mesh(b[k]()), k); } finally { B.free(); }
+  try { for (const k of keys) out[k] = B.mesh(b[k]()); } finally { B.free(); }
   return out;
 }
+const genHi = (keys) => { const m = genMeshes(keys), out = {}; for (const k of keys) out[k] = stl(m[k], k); return out; };
 function download(filename, data, type) {
-  const url = URL.createObjectURL(new Blob([data], { type }));
+  const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type }));
   const a = document.createElement("a"); a.href = url; a.download = filename;
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
@@ -303,7 +305,35 @@ $("dlAll").addEventListener("click", () => runBusy(async () => {
   const o = genHi(FILES.map((x) => x[0]));
   const files = FILES.map(([k, , n]) => ({ name: `${fname(k)}${n > 1 ? "_" + n + "x" : ""}.stl`, data: o[k] }));
   files.push({ name: fname("params"), data: new TextEncoder().encode(paramText()) });
-  download(slug() + ".zip", zip(files), "application/zip");
+  download(slug() + ".zip", await zipDeflate(files), "application/zip");
+}));
+
+// podlozky pro slicer: kazda podlozka jeden 3MF, dily rozmistene podle vybrane tiskarny
+$("dlPlates").addEventListener("click", () => runBusy(async () => {
+  const main = [["legInner", 4], ["legOuter", 4], ["screw", 4], ["pad", 4]];
+  const tests = [["testSlot", 1], ["testTongue", 1], ["testNut", 1], ["testScrew", 1]];
+  const meshes = genMeshes(["center", ...main.map((x) => x[0]), ...tests.map((x) => x[0])]);
+  const bed = { W: BED.W, D: BED.D };
+  const label = Object.fromEntries(FILES.map(([k, l]) => [k, t(l)]));
+  const names = Object.fromEntries(FILES.map(([k]) => [k, fname(k)]));
+  let plates;
+  try {
+    plates = [...packPlates([{ key: "center", mesh: meshes.center, count: 1 }], bed),
+      ...packPlates(main.map(([k, n]) => ({ key: k, mesh: meshes[k], count: n })), bed)];
+    var testPlates = packPlates(tests.map(([k, n]) => ({ key: k, mesh: meshes[k], count: n })), bed);
+  } catch (e) { if (e.key) { status("failFit", { p: label[e.key] }); return; } throw e; }
+  const files = [], lines = [t("platesTxt"), ""];
+  const add = (pl, fn) => {
+    files.push({ name: fn, data: null, pl });
+    const cnt = {}; for (const p of pl) cnt[p.key] = (cnt[p.key] || 0) + 1;
+    lines.push(`${fn}: ${Object.entries(cnt).map(([k, n]) => `${n}× ${label[k]}`).join(", ")}`);
+  };
+  plates.forEach((pl, i) => add(pl, `${fname("plate")}${i + 1}.3mf`));
+  testPlates.forEach((pl, i) => add(pl, `${fname("plate")}_test${testPlates.length > 1 ? i + 1 : ""}.3mf`));
+  for (const f of files) f.data = new Uint8Array(await (await zipDeflate(threeMfEntries(plateModelXml(f.pl, meshes, names)))).arrayBuffer());
+  const out = files.map(({ name, data }) => ({ name, data }));
+  out.push({ name: fname("params"), data: new TextEncoder().encode(paramText() + "\r\n\r\n" + lines.join("\r\n")) });
+  download(`${slug()}_${fname("plates")}.zip`, await zipDeflate(out), "application/zip");
 }));
 
 // ---------- start
@@ -313,7 +343,7 @@ applyLang();
     const wasm = await Module({ locateFile: (f) => new URL("../lib/manifold/" + f, import.meta.url).href });
     wasm.setup();
     B = makeBuilder(wasm);
-    $("dlAll").disabled = false; buildPartButtons();
+    $("dlAll").disabled = false; $("dlPlates").disabled = false; buildPartButtons();
     rebuild();
   } catch (e) { console.error(e); status("failCore"); }
 })();
