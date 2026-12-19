@@ -1,5 +1,5 @@
 // Xmas Tree Stand Studio – parametric 3D printable Christmas tree stand
-// Interactive web configurator with 3D preview: see the model description on MakerWorld.
+// Interactive web configurator with 3D preview and print plates: https://xtss.mago.cz
 // Same geometry as the web configurator (web/wwwroot/js/stojan.js). Units: mm.
 // Tested with OpenSCAD 2021.01. Source: Xmas Tree Stand Studio repository (web configurator + OpenSCAD).
 

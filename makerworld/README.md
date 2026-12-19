@@ -4,8 +4,8 @@
 
 ## Steps
 
-1. Deploy the web configurator first and note its URL.
-2. Put the URL into the description below (and into `web/wwwroot/js/config.js` once you have the MakerWorld link).
+1. The web configurator runs at https://xtss.mago.cz.
+2. After publishing on MakerWorld, put the model URL into `web/wwwroot/js/config.js` (`makerworldUrl`).
 3. On MakerWorld create a new model and upload, as model files:
    - `xmas_tree_stand.scad`
    - optionally ready-made 3MF print plates for the default size (web app → *Download print plates*),
@@ -37,7 +37,7 @@ MakerWorld's servers may be faster or slower. If the cylinder times out there, c
 >
 > A sturdy, fully parametric Christmas tree stand for real trees: a water reservoir with centering ribs, four two-part legs joined by a double dovetail, and four self-locking clamping screws with swivelling pads.
 >
-> 👉 **Interactive configurator with 3D preview:** YOUR-URL-HERE
+> 👉 **Interactive configurator with 3D preview:** https://xtss.mago.cz
 > Set the dimensions for your printer, see the stand in 3D (exploded view, section, trunk size) and download all parts as STL in one ZIP.
 >
 > **Customize here:** click *Customize*, choose your printer and the part to export. Every value is limited so the parts fit your bed.
