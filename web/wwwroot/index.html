@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xmas Tree Stand Studio – 3D printable Christmas tree stand</title>
+<meta name="description" content="Parametric 3D printable Christmas tree stand. Set dimensions for your printer, preview in 3D and download STL files.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/app.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<aside>
+  <div class="top">
+    <h1 data-i18n="title">Xmas Tree Stand Studio</h1>
+    <div class="lang" role="group" aria-label="Language / Jazyk">
+      <button type="button" data-lang="en">EN</button><button type="button" data-lang="cs">CS</button>
+    </div>
+  </div>
+  <p class="sub" data-i18n="sub"></p>
+
+  <form id="form">
+    <div class="f printer">
+      <label for="printer" data-i18n="printer"></label>
+      <select id="printer"></select>
+      <div class="custom" id="customBed">
+        <label><span data-i18n="bedW"></span> <input id="bedW" type="number" min="160" max="1000" step="1" inputmode="numeric"></label>
+        <label><span data-i18n="bedD"></span> <input id="bedD" type="number" min="160" max="1000" step="1" inputmode="numeric"></label>
+        <label><span data-i18n="bedH"></span> <input id="bedH" type="number" min="150" max="1000" step="1" inputmode="numeric"></label>
+        <span>mm</span>
+      </div>
+      <small id="bedInfo"></small>
+    </div>
+    <details open><summary data-i18n="secCylinder"></summary>
+      <div class="f"><label for="dIn"><span data-i18n="dIn"></span> <output id="o-dIn"></output></label><input id="dIn" type="range" min="70" max="160" step="1"></div>
+      <div class="f"><label for="wall"><span data-i18n="wall"></span> <output id="o-wall"></output></label><input id="wall" type="range" min="6" max="15" step="0.5"></div>
+      <div class="f"><label for="height"><span data-i18n="height"></span> <output id="o-height"></output></label><input id="height" type="range" min="100" max="260" step="1"></div>
+      <div class="f"><label for="floor"><span data-i18n="floor"></span> <output id="o-floor"></output></label><input id="floor" type="range" min="5" max="20" step="0.5"></div>
+      <div class="f"><label for="ribN"><span data-i18n="ribN"></span> <output id="o-ribN"></output></label><input id="ribN" type="range" min="4" max="12" step="1"><small data-i18n="ribNHelp"></small></div>
+      <div class="f"><label for="dBot"><span data-i18n="dBot"></span> <output id="o-dBot"></output></label><input id="dBot" type="range" min="30" max="110" step="1"></div>
+      <div class="f"><label for="coneH"><span data-i18n="coneH"></span> <output id="o-coneH"></output></label><input id="coneH" type="range" min="10" max="80" step="1"><small data-i18n="coneHHelp"></small></div>
+    </details>
+    <details open><summary data-i18n="secLegs"></summary>
+      <div class="f"><label for="span"><span data-i18n="span"></span> <output id="o-span"></output></label><input id="span" type="range" min="400" max="1000" step="5"><small data-i18n="spanHelp"></small></div>
+      <div class="f"><label class="chk" for="hollow"><span data-i18n="hollow"></span><input id="hollow" type="checkbox"></label></div>
+      <div class="f" id="legTrow"><label for="legT"><span data-i18n="legT"></span> <output id="o-legT"></output></label><input id="legT" type="range" min="3" max="10" step="0.5"><small data-i18n="legTHelp"></small></div>
+    </details>
+    <details><summary data-i18n="secScrews"></summary>
+      <div class="f"><label for="screwFromTop"><span data-i18n="screwFromTop"></span> <output id="o-screwFromTop"></output></label><input id="screwFromTop" type="range" min="22" max="60" step="1"></div>
+      <div class="f"><label for="td"><span data-i18n="td"></span> <output id="o-td"></output></label><input id="td" type="range" min="12" max="22" step="1"></div>
+      <div class="f"><label for="tp"><span data-i18n="tp"></span> <output id="o-tp"></output></label><input id="tp" type="range" min="2.5" max="5" step="0.5"></div>
+    </details>
+    <details><summary data-i18n="secTol"></summary>
+      <div class="f"><label for="clr"><span data-i18n="clr"></span> <output id="o-clr"></output></label><input id="clr" type="range" min="0.1" max="0.6" step="0.05"></div>
+      <div class="f"><label for="rib"><span data-i18n="rib"></span> <output id="o-rib"></output></label><input id="rib" type="range" min="0" max="0.3" step="0.02"><small data-i18n="ribHelp"></small></div>
+      <div class="f"><label for="tGap"><span data-i18n="tGap"></span> <output id="o-tGap"></output></label><input id="tGap" type="range" min="0.1" max="0.5" step="0.05"></div>
+    </details>
+    <button type="button" class="reset" id="reset" data-i18n="reset"></button>
+  </form>
+
+  <ul class="checks" id="checks"></ul>
+
+  <div class="dl">
+    <button class="primary" id="dlAll" type="button" disabled data-i18n="dlAll"></button>
+    <div class="parts" id="dlParts"></div>
+    <p class="note" data-i18n="dlNote"></p>
+    <div id="status" role="status" data-i18n="loading"></div>
+  </div>
+
+  <footer>
+    <p data-i18n="madeWith"></p>
+    <p class="links"><a id="lnkMW" hidden data-i18n="makerworld"></a> <a id="lnkSrc" hidden data-i18n="source"></a></p>
+  </footer>
+</aside>
+
+<main id="view">
+  <canvas id="c" data-i18n-aria="canvas"></canvas>
+  <div class="busy" id="busy" data-i18n="recalc"></div>
+  <div class="vbar">
+    <label><span data-i18n="explode"></span><input id="explode" type="range" min="0" max="1" step="0.01" value="0"></label>
+    <label><span data-i18n="trunk"></span><input id="gap" type="range" min="0" max="36" step="0.5" value="15"><output id="trunkO"></output></label>
+    <div class="tg"><button id="bCut" type="button" data-i18n="cut"></button><button id="bTrunk" type="button" class="on" data-i18n="trunkBtn"></button></div>
+  </div>
+  <p class="hint" data-i18n="hint"></p>
+</main>
+</body>
+</html>

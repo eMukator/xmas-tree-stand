@@ -1,0 +1,5 @@
+<Solution>
+  <Folder Name="/web/">
+    <Project Path="web/XmasTreeStand.Web.csproj" />
+  </Folder>
+</Solution>
