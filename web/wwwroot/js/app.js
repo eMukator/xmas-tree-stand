@@ -22,7 +22,10 @@ const num = (v, d = 0) => (+v).toFixed(d).replace(".", LANG === "cs" ? "," : "."
 const KEYS = Object.keys(DEFAULTS).filter((k) => k !== "hollow");
 const FMT = { clr: 2, rib: 2, tGap: 2, tp: 1, wall: 1, floor: 1, legT: 1 };
 const UNIT = (k, v) => k === "ribN" ? v + "×" : k === "span" ? num(v / 10, 1) + " cm" : num(v, FMT[k] ?? 0) + " mm";
-let P = { ...DEFAULTS, ...store.get("xts-params", {}) };
+// v2: "rib" je nove vyska zebirka nad povrchem pera (drive presah vuci drazce) -> starou hodnotu zahodit
+const SAVED = store.get("xts-params", {});
+if (!(SAVED.v >= 2)) delete SAVED.rib;
+let P = { ...DEFAULTS, ...SAVED, v: 2 };
 const save = () => store.set("xts-params", P);
 
 // ---------- tiskarny: tiskovy prostor S x H x V (mm), podle vyrobcu
@@ -253,7 +256,7 @@ for (const k of ["bedW", "bedD", "bedH"]) $(k).addEventListener("change", () => 
   syncBedUI(); saveBed(); applyLimits(); save(); scheduleRebuild();
 });
 $("reset").addEventListener("click", () => {
-  P = { ...DEFAULTS };
+  P = { ...DEFAULTS, v: 2 };
   for (const k of ["dIn", "height", "span"]) $(k).max = $(k).dataset.abs || $(k).max;
   syncFields(); save(); rebuild();
 });

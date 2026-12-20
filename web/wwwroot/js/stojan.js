@@ -2,7 +2,7 @@
 export const DEFAULTS = {
   dIn: 100, wall: 10, height: 150, floor: 10, dBot: 50, coneH: 50,
   span: 520, screwFromTop: 30, td: 16, tp: 3.5,
-  clr: 0.3, rib: 0.12, tGap: 0.25, legT: 5, ribN: 8, hollow: 1,
+  clr: 0.3, rib: 0.4, tGap: 0.25, legT: 5, ribN: 8, hollow: 1,
 };
 
 export function makeBuilder(wasm) {
@@ -77,8 +77,8 @@ export function makeBuilder(wasm) {
       if (z2) m = add(m, lobe(xf, HW_MOUTH2, HW_BASE2, z2, -CLR, z1, d));
       m = add(m, hull([...prof(xf, 0, 70, -CLR - CHAMF, d + CHAMF), ...prof(xf, CHAMF + 0.01, 70, -CLR, d)]));
       const dx = SLOT_DEPTH - d, Lf = Math.hypot(dx, dx * SLOPE);
-      const u = [-dx / Lf, dx * SLOPE / Lf], n = [dx * SLOPE / Lf, dx / Lf], ribH = CLR * dx / Lf + RIB;
-      if (RIB > 0 && ribH > 0.05) for (const s of [1, -1]) for (const f of [0.3, 0.72]) {   // zebirka jen kdyz vystupuji nad bok
+      const u = [-dx / Lf, dx * SLOPE / Lf], n = [dx * SLOPE / Lf, dx / Lf], ribH = RIB;   // vyska zebirka nad skutecnym povrchem pera
+      if (RIB > 0) for (const s of [1, -1]) for (const f of [0.3, 0.72]) {
         const pts = [];
         for (const z of [6, Math.max(7, z1 - 1)]) {
           const M = [xf, HW_MOUTH - TAPER_S * z - CLR], Pp = [M[0] + f * Lf * u[0], M[1] + f * Lf * u[1]];

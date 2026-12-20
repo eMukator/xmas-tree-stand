@@ -42,8 +42,8 @@ thread_pitch = 3.5; // [2.5:0.5:5]
 /* [Print tolerances] */
 // Horizontal clearance per side (negative = interference fit)
 dovetail_clearance = 0.3; // [-0.3:0.05:0.6]
-// 0 = no crush ribs. More = tighter fit, harder to assemble.
-crush_rib_interference = 0.12; // [0:0.02:0.3]
+// Height of the crush ribs above the tongue surface (0 = no ribs). They touch the slot when higher than the clearance.
+crush_rib_height = 0.4; // [0:0.05:1]
 // Radial clearance, applied to both screw and nut (negative = tighter)
 thread_clearance = 0.25; // [-0.1:0.05:0.5]
 
@@ -87,7 +87,7 @@ $fn = SEG;
 R_IN = P_DIN / 2; WALL = P_WALL; H = P_H; R_OUT = R_IN + WALL;
 FLOOR = floor_thickness; R_BOT = P_DBOT / 2; CONE_H = rib_height;
 BOSS_W = 44; BOSS_FACE = R_OUT + 22; BOSS_H = min(74, H - 30);
-SLOT_DEPTH = 12; HW_MOUTH = 8; HW_BASE = 13; TAPER = 1; CLR = dovetail_clearance; RIB = crush_rib_interference; CHAMF = 0.8;
+SLOT_DEPTH = 12; HW_MOUTH = 8; HW_BASE = 13; TAPER = 1; CLR = dovetail_clearance; RIB = crush_rib_height; CHAMF = 0.8;
 SLOPE = (HW_BASE - HW_MOUTH) / SLOT_DEPTH;
 TOP_W = 8; LEG_T = leg_wall; HOLLOW = hollow_legs; WALL_J = 4;
 L1 = (P_SPAN / 2 - BOSS_FACE) / 2; L2 = L1;
@@ -147,8 +147,8 @@ module tongue(xf, hProf) {
   hull_pts(concat(prof(xf, 0, 70, -CLR - CHAMF, dd + CHAMF), prof(xf, CHAMF + 0.01, 70, -CLR, dd)));
   // crush ribs on the slanted flanks of the big lobe
   dx = SLOT_DEPTH - dd; Lf = norm([dx, dx * SLOPE]);
-  u = [-dx / Lf, dx * SLOPE / Lf]; n = [dx * SLOPE / Lf, dx / Lf]; ribH = CLR * dx / Lf + RIB;
-  if (RIB > 0 && ribH > 0.05) for (s = [1, -1], f = [0.3, 0.72])
+  u = [-dx / Lf, dx * SLOPE / Lf]; n = [dx * SLOPE / Lf, dx / Lf]; ribH = RIB;   // rib height above the actual tongue surface
+  if (RIB > 0) for (s = [1, -1], f = [0.3, 0.72])
     hull_pts([for (z = [6, max(7, d[0] - 1)]) let(M = [xf, HW_MOUTH - TAPER_S * z - CLR], Pp = M + f * Lf * u)
       each [for (q = [Pp + 0.45 * u - 0.1 * n, Pp - 0.45 * u - 0.1 * n, Pp + ribH * n]) [q[0], s * q[1], z]]]);
 }
