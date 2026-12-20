@@ -72,13 +72,13 @@ export function makeBuilder(wasm) {
       if (z2) m = add(m, lobe(xf, HW_MOUTH2, HW_BASE2, z2, 0, z1));
       return add(m, hull([...prof(xf, -1, 70, CHAMF + 1, -(CHAMF + 1)), ...prof(xf, CHAMF, 70, 0)])); };
     const tongue = (xf, hProf) => {
-      const [z1, z2] = dove(hProf), d = 0.3 + CLR;
+      const [z1, z2] = dove(hProf), d = Math.max(0.2, 0.3 + CLR);   // pero vzdy aspon 0,2 mm kratsi nez drazka
       let m = lobe(xf, HW_MOUTH, HW_BASE, z1, -CLR, CHAMF, d);
       if (z2) m = add(m, lobe(xf, HW_MOUTH2, HW_BASE2, z2, -CLR, z1, d));
       m = add(m, hull([...prof(xf, 0, 70, -CLR - CHAMF, d + CHAMF), ...prof(xf, CHAMF + 0.01, 70, -CLR, d)]));
       const dx = SLOT_DEPTH - d, Lf = Math.hypot(dx, dx * SLOPE);
       const u = [-dx / Lf, dx * SLOPE / Lf], n = [dx * SLOPE / Lf, dx / Lf], ribH = CLR * dx / Lf + RIB;
-      if (RIB > 0) for (const s of [1, -1]) for (const f of [0.3, 0.72]) {
+      if (RIB > 0 && ribH > 0.05) for (const s of [1, -1]) for (const f of [0.3, 0.72]) {   // zebirka jen kdyz vystupuji nad bok
         const pts = [];
         for (const z of [6, Math.max(7, z1 - 1)]) {
           const M = [xf, HW_MOUTH - TAPER_S * z - CLR], Pp = [M[0] + f * Lf * u[0], M[1] + f * Lf * u[1]];

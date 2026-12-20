@@ -40,12 +40,12 @@ thread_diameter = 16; // [12:1:22]
 thread_pitch = 3.5; // [2.5:0.5:5]
 
 /* [Print tolerances] */
-// Horizontal clearance per side
-dovetail_clearance = 0.3; // [0.1:0.05:0.6]
+// Horizontal clearance per side (negative = interference fit)
+dovetail_clearance = 0.3; // [-0.3:0.05:0.6]
 // 0 = no crush ribs. More = tighter fit, harder to assemble.
 crush_rib_interference = 0.12; // [0:0.02:0.3]
-// Radial clearance, applied to both screw and nut
-thread_clearance = 0.25; // [0.1:0.05:0.5]
+// Radial clearance, applied to both screw and nut (negative = tighter)
+thread_clearance = 0.25; // [-0.1:0.05:0.5]
 
 /* [Quality] */
 // Draft renders much faster; Fine gives smoother surfaces
@@ -141,14 +141,14 @@ module slot(xf, hProf) {
   hull_pts(concat(prof(xf, -1, 70, CHAMF + 1, -(CHAMF + 1)), prof(xf, CHAMF, 70, 0)));
 }
 module tongue(xf, hProf) {
-  d = dove(hProf); dd = 0.3 + CLR;
+  d = dove(hProf); dd = max(0.2, 0.3 + CLR);   // tongue always at least 0.2 mm shorter than the slot
   lobe(xf, HW_MOUTH, HW_BASE, d[0], -CLR, CHAMF, dd);
   if (d[1] != undef) lobe(xf, HW_MOUTH2, HW_BASE2, d[1], -CLR, d[0], dd);
   hull_pts(concat(prof(xf, 0, 70, -CLR - CHAMF, dd + CHAMF), prof(xf, CHAMF + 0.01, 70, -CLR, dd)));
   // crush ribs on the slanted flanks of the big lobe
   dx = SLOT_DEPTH - dd; Lf = norm([dx, dx * SLOPE]);
   u = [-dx / Lf, dx * SLOPE / Lf]; n = [dx * SLOPE / Lf, dx / Lf]; ribH = CLR * dx / Lf + RIB;
-  if (RIB > 0) for (s = [1, -1], f = [0.3, 0.72])
+  if (RIB > 0 && ribH > 0.05) for (s = [1, -1], f = [0.3, 0.72])
     hull_pts([for (z = [6, max(7, d[0] - 1)]) let(M = [xf, HW_MOUTH - TAPER_S * z - CLR], Pp = M + f * Lf * u)
       each [for (q = [Pp + 0.45 * u - 0.1 * n, Pp - 0.45 * u - 0.1 * n, Pp + ribH * n]) [q[0], s * q[1], z]]]);
 }
