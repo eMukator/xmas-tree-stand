@@ -80,7 +80,8 @@ if (P_SPAN < stand_span) echo(str("NOTE: stand span limited by the printer bed t
 SEG = quality == "draft" ? 40 : quality == "fine" ? 128 : 72;
 THR_N = quality == "draft" ? 24 : quality == "fine" ? 72 : 40;
 ARC_N = quality == "draft" ? 12 : quality == "fine" ? 36 : 20;
-LOFT_STEP = quality == "draft" ? 15 : quality == "fine" ? 4 : 8;
+LOFT_STEP = quality == "draft" ? 3 : quality == "fine" ? 1 : 1.5;   // trapezoid loft: section spacing
+LOFT_LEV = quality == "draft" ? 4 : quality == "fine" ? 12 : 8;     // and points up each flank
 $fn = SEG;
 
 R_IN = P_DIN / 2; WALL = P_WALL; H = P_H; R_OUT = R_IN + WALL;
@@ -106,10 +107,26 @@ function lin(a, b, n) = [for (i = [0:n]) a + (b - a) * i / n];
 function unit(v) = v / norm(v);
 function steps_x(a, b, st) = let(n = max(2, ceil((b - a) / st))) lin(a, b, n);
 
+// leg height: straight on the inner part; on the outer part a smooth (Hermite) curve that continues the inner slope
+// and runs out level into the tip, so the flanks blend into the rounded end in every layer
 function leg_h(x) =
-  let(x0 = BOSS_FACE, x1 = BOSS_FACE + L1, x2 = BOSS_FACE + L1 + L2 - 18)
-  x <= x0 ? BOSS_H : x >= x2 ? H_TIP :
-  x < x1 ? BOSS_H + (JOINT_H - BOSS_H) * (x - x0) / (x1 - x0) : JOINT_H + (H_TIP - JOINT_H) * (x - x1) / (x2 - x1);
+  let(x0 = BOSS_FACE, x1 = BOSS_FACE + L1, x2 = BOSS_FACE + L1 + L2 - 18, s1 = (JOINT_H - BOSS_H) / (x1 - x0))
+  x <= x0 ? BOSS_H : x >= x2 ? H_TIP : x <= x1 ? BOSS_H + s1 * (x - x0) :
+  let(L = x2 - x1, t = (x - x1) / L) (2 * t * t * t - 3 * t * t + 1) * JOINT_H + (t * t * t - 2 * t * t + t) * L * s1 + (3 * t * t - 2 * t * t * t) * H_TIP;
+// one closed polyhedron through dense trapezoid sections [bottom +y, bottom -y, top +y, top -y]; extra points up the
+// flanks keep the twisted flank surface from leaving tiny steps in the layers (hulls between sections did)
+module trap_loft(secs) {
+  n = LOFT_LEV;
+  rings = [for (q = secs) concat([for (k = [0:n - 1]) q[0] + (q[2] - q[0]) * k / n], [q[2]], [for (k = [0:n]) q[3] + (q[1] - q[3]) * k / n])];
+  M = len(rings); K = len(rings[0]);
+  pts = [for (r = rings) each r];
+  side = [for (i = [0:M - 2], j = [0:K - 1]) each [[i * K + j, i * K + (j + 1) % K, (i + 1) * K + (j + 1) % K], [i * K + j, (i + 1) * K + (j + 1) % K, (i + 1) * K + j]]];
+  caps = [[for (j = [K - 1:-1:0]) j], [for (j = [0:K - 1]) (M - 1) * K + j]];
+  tri = concat(side, [for (c = caps, k = [1:len(c) - 2]) [c[0], c[k], c[k + 1]]]);
+  vol = sum_list([for (f = tri) pts[f[0]] * cross(pts[f[1]], pts[f[2]])]);
+  faces0 = concat(side, caps);
+  polyhedron(points = pts, faces = vol > 0 ? [for (f = faces0) [for (k = [len(f) - 1:-1:0]) f[k]]] : faces0, convexity = 4);
+}
 
 // ------------------------------------------------------------ dovetail (double lobe, rounded ends)
 function prof(xf, z, height, off, dOff = 0, ext = 1) =
@@ -187,7 +204,7 @@ function xcyl(y, Rr) = sqrt(max(0, Rr * Rr - y * y));
 function boss_sec(x) = let(h = boss_h(x)) [[x, BOSS_W / 2, 0], [x, -BOSS_W / 2, 0], [x, TOP_W / 2, h], [x, -TOP_W / 2, h]];
 module boss() {
   xa = sqrt(R_OUT * R_OUT - (BOSS_W / 2 + 1) * (BOSS_W / 2 + 1)) - 2;
-  loft([for (x = steps_x(xa, BOSS_FACE, quality == "draft" ? 6 : 3)) boss_sec(x)]);
+  trap_loft([for (x = steps_x(xa, BOSS_FACE, LOFT_STEP)) boss_sec(x)]);
   intersection() { boss_fillet(); translate([0, -100, 0]) cube([R_OUT + 40, 200, 400]); }
 }
 // stations: [y, z, xs, w, n2]  (w = share of the height, n2 = outward face normal in the yz plane)
@@ -324,8 +341,8 @@ module center_part() {
 }
 
 // ------------------------------------------------------------ legs
-module leg_loft(xa, xb) loft([for (x = steps_x(xa, xb, LOFT_STEP)) tsec(x, leg_h(x))]);
-module leg_cavity(xa, xb) loft([for (x = steps_x(xa, xb, LOFT_STEP)) trap_sec(x, leg_h(x), LEG_T)]);
+module leg_loft(xa, xb) trap_loft([for (x = steps_x(xa, xb, LOFT_STEP)) tsec(x, leg_h(x))]);
+module leg_cavity(xa, xb) trap_loft([for (x = steps_x(xa, xb, LOFT_STEP)) trap_sec(x, leg_h(x), LEG_T)]);
 
 module leg_inner() {
   x0 = BOSS_FACE + 0.3; x1 = BOSS_FACE + L1;
@@ -336,20 +353,17 @@ module leg_inner() {
   }
 }
 module leg_outer() {
-  x0 = BOSS_FACE + L1; xe = x0 + L2; xf = xe - 18; xs = xf - 22; rc = TOP_W / 2 + 2;
+  // tip: half of a cone with the same section as the leg, so every layer is a straight flank plus a half circle
+  x0 = BOSS_FACE + L1; xe = x0 + L2; xf = xe - 18; hT = leg_h(xf); ci = trap_sec(xf, hT, LEG_T);
   difference() {
     union() {
-      leg_loft(x0 + 0.3, xs);
-      hull() { translate([xf, 0, 0]) cylinder(h = 6, r = 24); translate([xf, 0, 0]) cylinder(h = H_TIP, r = rc); hull_pts(concat(tsec(xs, leg_h(xs)), tsec(xs + 0.1, leg_h(xs + 0.1)))); }
+      leg_loft(x0 + 0.3, xf);
+      translate([xf, 0, 0]) rotate([0, 0, -90]) rotate_extrude(angle = 180) polygon([[0, 0], [BOSS_W / 2, 0], [TOP_W / 2, hT], [0, hT]]);
       tongue(x0, JOINT_H);
     }
     if (HOLLOW) {
-      leg_cavity(x0 + 8, xs);
-      hull() {
-        translate([xf, 0, -1]) cylinder(h = 2, r = 24 - LEG_T);
-        translate([xf - 2, 0, -1]) cylinder(h = H_TIP - LEG_T + 1, r = max(1, rc - LEG_T + 2));
-        hull_pts(concat(trap_sec(xs - 0.1, leg_h(xs), LEG_T), trap_sec(xs, leg_h(xs), LEG_T)));
-      }
+      leg_cavity(x0 + 8, xf);
+      translate([xf, 0, 0]) rotate([0, 0, -90]) rotate_extrude(angle = 180) polygon([[0, -1], [ci[0][1], -1], [ci[2][1], ci[2][2]], [0, ci[2][2]]]);
     }
   }
 }

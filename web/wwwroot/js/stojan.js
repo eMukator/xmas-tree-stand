@@ -107,19 +107,51 @@ export function makeBuilder(wasm) {
     };
 
     const sec = (x, w, h, ch = 2) => { const p = []; for (const s of [1, -1]) p.push([x, s * w / 2, 0], [x, s * w / 2, h - ch], [x, s * (w / 2 - ch), h]); return p; };
+    // vyska nohy: vnitrni dil primka, koncovy dil hladka krivka (Hermite) navazujici sklonem na vnitrni dil
+    // a vodorovne dobihajici do spicky, aby boky v kazde vrstve plynule presly do zaobleneho konce
     const legH = (x) => {
-      const xs = [BOSS_FACE, BOSS_FACE + L1, BOSS_FACE + L1 + L2 - 18], hs = [H_ROOT, JOINT_H, H_TIP];
-      if (x <= xs[0]) return hs[0]; if (x >= xs[2]) return hs[2];
-      const i = x < xs[1] ? 0 : 1; return hs[i] + (hs[i + 1] - hs[i]) * (x - xs[i]) / (xs[i + 1] - xs[i]);
+      const x0 = BOSS_FACE, x1 = BOSS_FACE + L1, x2 = BOSS_FACE + L1 + L2 - 18;
+      if (x <= x0) return H_ROOT; if (x >= x2) return H_TIP;
+      const s1 = (JOINT_H - H_ROOT) / (x1 - x0);
+      if (x <= x1) return H_ROOT + s1 * (x - x0);
+      const L = x2 - x1, t = (x - x1) / L, t2 = t * t, t3 = t2 * t;
+      return (2 * t3 - 3 * t2 + 1) * JOINT_H + (t3 - 2 * t2 + t) * L * s1 + (-2 * t3 + 3 * t2) * H_TIP;
     };
 
     const smooth = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
     const loft = (secs) => { const ps = []; for (let i = 0; i + 1 < secs.length; i++) ps.push(hull([...secs[i], ...secs[i + 1]])); return U(ps); };
+    // hladky loft lichobezniku: jedna uzavrena sit pres huste prurezy (obalky mezi prurezy delaly ve vrstvach schudky);
+    // boky maji mezilehle body po vysce, aby zkrouceni plochy mezi prurezy nedelalo ve vrstvach zubky
+    // prurez v poradi [dole +y, dole -y, nahore +y, nahore -y]
+    const trapLoft = (secs, nLev = 12) => {
+      const lerp = (a, b, w) => [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w, a[2] + (b[2] - a[2]) * w];
+      const rings = secs.map(([b1, b2, t1, t2]) => {
+        const r = [];
+        for (let k = 0; k < nLev; k++) r.push(lerp(b1, t1, k / nLev));
+        for (let k = 0; k <= nLev; k++) r.push(lerp(t2, b2, k / nLev));
+        r.splice(nLev, 0, t1); return r.map((p) => p.map(Math.fround));
+      });
+      const K = rings[0].length, M = rings.length, v = [], t = [];
+      for (const rg of rings) for (const p of rg) v.push(...p);
+      const id = (i, j) => i * K + (j % K);
+      for (let i = 0; i + 1 < M; i++) for (let j = 0; j < K; j++) t.push(id(i, j), id(i, j + 1), id(i + 1, j + 1), id(i, j), id(i + 1, j + 1), id(i + 1, j));
+      for (const [ri, flip] of [[0, true], [M - 1, false]]) {   // vika: vejir ze stredu (prurez je konvexni)
+        const c = v.length / 3, cen = [0, 0, 0];
+        for (const p of rings[ri]) for (let q = 0; q < 3; q++) cen[q] += p[q] / K;
+        v.push(...cen.map(Math.fround));
+        for (let j = 0; j < K; j++) flip ? t.push(c, id(ri, j + 1), id(ri, j)) : t.push(c, id(ri, j), id(ri, j + 1));
+      }
+      let vol = 0;
+      for (let i = 0; i < t.length; i += 3) { const [a, b, c] = [t[i] * 3, t[i + 1] * 3, t[i + 2] * 3];
+        vol += v[a] * (v[b + 1] * v[c + 2] - v[b + 2] * v[c + 1]) - v[a + 1] * (v[b] * v[c + 2] - v[b + 2] * v[c]) + v[a + 2] * (v[b] * v[c + 1] - v[b + 1] * v[c]); }
+      if (vol < 0) for (let i = 0; i < t.length; i += 3) { const q = t[i + 1]; t[i + 1] = t[i + 2]; t[i + 2] = q; }
+      return W(new Manifold(new wasm.Mesh({ numProp: 3, vertProperties: new Float32Array(v), triVerts: new Uint32Array(t) })));
+    };
     // kapsa na valci: ostry lichobeznik (stejny prurez jako noha) + samostatne spojite zaobleni do valce
     const bossCyl = () => {
       const k = (BOSS_H - JOINT_H) / L1, hwB = BOSS_W / 2;
       const xa = Math.sqrt(Math.max(1, R_OUT * R_OUT - (hwB + 1) ** 2)) - 2;   // zacatek uvnitr steny
-      const n = Math.max(2, Math.ceil((BOSS_FACE - xa) / 3)), secs = [];
+      const n = Math.max(2, Math.ceil((BOSS_FACE - xa) / 1)), secs = [];
       for (let i = 0; i <= n; i++) { const x = xa + (BOSS_FACE - xa) * i / n, h = BOSS_H + (BOSS_FACE - x) * k;
         secs.push([[x, hwB, 0], [x, -hwB, 0], [x, TOP_W / 2, h], [x, -TOP_W / 2, h]]); }
       const fm = bossFilletMesh({ R: R_OUT, hwB, hwT: TOP_W / 2, hAt: (x) => BOSS_H + (BOSS_FACE - x) * k, r: 8,
@@ -127,7 +159,7 @@ export function makeBuilder(wasm) {
       // boky a vrch: uzavrene site; rohy: sjednoceni konvexnich kousku (vnitrni strana rohu by se jinak prehnula)
       const strips = fm.strips.map((m) => W(new Manifold(new wasm.Mesh({ numProp: 3, vertProperties: m.verts, triVerts: m.tris }))));
       const fil = U([...strips, ...fm.cornerHulls.map((pts) => hull(pts))]);
-      return add(loft(secs), isec(fil, box(0, R_OUT + 40, -80, 80, 0, 400)));
+      return add(trapLoft(secs), isec(fil, box(0, R_OUT + 40, -80, 80, 0, 400)));
     };
     const flareIn = (x0) => { const r = []; for (let i = 0; i <= 6; i++) { const x = x0 + FLARE * i / 6; r.push(sec(x, LEG_W + (BOSS_W - LEG_W) * (1 - smooth(i / 6)), legH(x))); } return r; };
     function collar() {
@@ -215,9 +247,9 @@ export function makeBuilder(wasm) {
       return sub(m, U(cuts));
     }
     const tsec = (x, h) => [[x, BOSS_W / 2, 0], [x, -BOSS_W / 2, 0], [x, TOP_W / 2, h], [x, -TOP_W / 2, h]];
-    const stepsX = (xa, xb) => { const n = Math.max(2, Math.ceil((xb - xa) / 3.5)), r = []; for (let i = 0; i <= n; i++) r.push(xa + (xb - xa) * i / n); return r; };
-    const cavity = (xa, xb) => loft(stepsX(xa, xb).map((x) => trapSec(x, legH(x), LEG_T)));
-    const legLoft = (xa, xb) => loft(stepsX(xa, xb).map((x) => tsec(x, legH(x))));
+    const stepsX = (xa, xb) => { const n = Math.max(2, Math.ceil((xb - xa) / 1)), r = []; for (let i = 0; i <= n; i++) r.push(xa + (xb - xa) * i / n); return r; };
+    const cavity = (xa, xb) => trapLoft(stepsX(xa, xb).map((x) => trapSec(x, legH(x), LEG_T)));
+    const legLoft = (xa, xb) => trapLoft(stepsX(xa, xb).map((x) => tsec(x, legH(x))));
     function legInner() {
       const x0 = BOSS_FACE + 0.3, x1 = BOSS_FACE + L1;
       let m = add(legLoft(x0, x1), tongue(BOSS_FACE, BOSS_H));
@@ -225,13 +257,16 @@ export function makeBuilder(wasm) {
       return HOLLOW ? sub(m, cavity(x0 + 8, x1 - SLOT_DEPTH - 6)) : m;
     }
     function legOuter() {
-      const x0 = BOSS_FACE + L1, xe = x0 + L2, xf = xe - 18, xs = xf - 22, rc = TOP_W / 2 + 2;
-      const body = legLoft(x0 + 0.3, xs);
-      const foot = hull([T(cyl(6, 24), [xf, 0, 0]), T(cyl(H_TIP, rc), [xf, 0, 0]), ...tsec(xs, legH(xs)), ...tsec(xs + 0.1, legH(xs + 0.1))]);
-      const m = U([body, foot, tongue(x0, JOINT_H)]);
+      // konec nohy: polovina kuzele se stejnym prurezem jako noha, takze kazda vrstva je rovny bok + pulkruh bez zlomu
+      const x0 = BOSS_FACE + L1, xe = x0 + L2, xf = xe - 18, hT = legH(xf);
+      const halfX = (m) => isec(m, box(0, 100, -100, 100, -10, 100));
+      const tipOut = T(halfX(W(Manifold.revolve([[[0, 0], [BOSS_W / 2, 0], [TOP_W / 2, hT], [0, hT]]], SEG))), [xf, 0, 0]);
+      const body = legLoft(x0 + 0.3, xf);
+      const m = U([body, tipOut, tongue(x0, JOINT_H)]);
       if (!HOLLOW) return m;
-      const footIn = hull([T(cyl(2, 24 - LEG_T), [xf, 0, -1]), T(cyl(H_TIP - LEG_T + 1, Math.max(1, rc - LEG_T + 2)), [xf - 2, 0, -1]), trapIn(xs - 0.1, xs, legH(xs), LEG_T)]);
-      return sub(m, add(cavity(x0 + 8, xs), footIn));
+      const [, b1, t1] = trapSec(xf, hT, LEG_T);   // [x, y, z]: dolni a horni roh dutiny
+      const tipIn = T(halfX(W(Manifold.revolve([[[0, -1], [b1[1], -1], [t1[1], t1[2]], [0, t1[2]]].map(([r, z]) => [Math.abs(r), z])], SEG))), [xf, 0, 0]);
+      return sub(m, add(cavity(x0 + 8, xf), tipIn));
     }
     function screw(threadLen = THREAD_LEN, withTip = true) {
       let knob = cyl(KNOB_H, KNOB_D / 2);
