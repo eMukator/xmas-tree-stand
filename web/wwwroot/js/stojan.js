@@ -115,22 +115,19 @@ export function makeBuilder(wasm) {
 
     const smooth = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
     const loft = (secs) => { const ps = []; for (let i = 0; i + 1 < secs.length; i++) ps.push(hull([...secs[i], ...secs[i + 1]])); return U(ps); };
-    const bossCyl = () => {   // lichobeznikovy prurez shodny s nohou; boky i vrch tecne zaoblene do valce
-      const r1 = 8, r2 = 10, k = (BOSS_H - JOINT_H) / L1, run = (BOSS_W - TOP_W) / 2;
-      const sideY = (x, hw) => { const cy = hw + r1, Rc = R_OUT + r1, xc = Math.sqrt(Rc * Rc - cy * cy);
-        const dx = Math.min(r1, Math.max(0, xc - x)); return cy - Math.sqrt(Math.max(0, r1 * r1 - dx * dx)); };
-      const filTop = (x, y) => { const sd = Math.hypot(x, y) - R_OUT; if (sd >= r2) return 0;
-        const s2 = Math.max(0, sd); return r2 - Math.sqrt(Math.max(0, r2 * r2 - (r2 - s2) ** 2)); };
-      const section = (x) => { const h = BOSS_H + (BOSS_FACE - x) * k, pts = [];
-        for (let i = 0; i <= 12; i++) { const u = i / 12, hw = BOSS_W / 2 - u * run; let z = u * h; const y = sideY(x, hw);
-          if (i === 12) z += filTop(x, y); pts.push([x, y, z], [x, -y, z]); }
-        for (let i = 0; i <= 6; i++) { const y = -TOP_W / 2 * 0.9 + TOP_W * 0.9 * i / 6; pts.push([x, y, h + filTop(x, Math.abs(y))]); }
-        return pts; };
-      const cy = BOSS_W / 2 + r1, Rc = R_OUT + r1, xt = Math.sqrt(Rc * Rc - cy * cy) * R_OUT / Rc;
-      const xe = R_OUT + r2 + 0.5, xs = [xt - 0.5];
-      for (let i = 0; i <= 36; i++) xs.push(xt + (xe - xt) * (1 - Math.cos(Math.PI * i / 72)));
-      xs.push(BOSS_FACE); xs.sort((p, q) => p - q);
-      return loft(xs.map(section));
+    // kapsa na valci: ostry lichobeznik (stejny prurez jako noha) + samostatne spojite zaobleni do valce
+    const bossCyl = () => {
+      const k = (BOSS_H - JOINT_H) / L1, hwB = BOSS_W / 2;
+      const xa = Math.sqrt(Math.max(1, R_OUT * R_OUT - (hwB + 1) ** 2)) - 2;   // zacatek uvnitr steny
+      const n = Math.max(2, Math.ceil((BOSS_FACE - xa) / 3)), secs = [];
+      for (let i = 0; i <= n; i++) { const x = xa + (BOSS_FACE - xa) * i / n, h = BOSS_H + (BOSS_FACE - x) * k;
+        secs.push([[x, hwB, 0], [x, -hwB, 0], [x, TOP_W / 2, h], [x, -TOP_W / 2, h]]); }
+      const fm = bossFilletMesh({ R: R_OUT, hwB, hwT: TOP_W / 2, hAt: (x) => BOSS_H + (BOSS_FACE - x) * k, r: 8,
+        eps: R_OUT * (1 - Math.cos(Math.PI / SEG)) + 0.03 });   // pod nejhlubsi misto mnohouhelniku valce
+      // boky a vrch: uzavrene site; rohy: sjednoceni konvexnich kousku (vnitrni strana rohu by se jinak prehnula)
+      const strips = fm.strips.map((m) => W(new Manifold(new wasm.Mesh({ numProp: 3, vertProperties: m.verts, triVerts: m.tris }))));
+      const fil = U([...strips, ...fm.cornerHulls.map((pts) => hull(pts))]);
+      return add(loft(secs), isec(fil, box(0, R_OUT + 40, -80, 80, 0, 400)));
     };
     const flareIn = (x0) => { const r = []; for (let i = 0; i <= 6; i++) { const x = x0 + FLARE * i / 6; r.push(sec(x, LEG_W + (BOSS_W - LEG_W) * (1 - smooth(i / 6)), legH(x))); } return r; };
     function collar() {
@@ -366,4 +363,97 @@ export async function zipDeflate(files) {
   e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
   e.setUint32(12, cs, true); e.setUint32(16, off, true);
   return new Blob([...parts, ...central, new Uint8Array(e.buffer)]);
+}
+
+
+// ---- zaobleni prechodu kapsy (lichobeznik) do valce jako jedna spojita sit
+// Pro kazdy bod obrysu kapsy (levy bok, roh, vrch, roh, pravy bok) se v rovine dane osou x a normalou plochy
+// spocita presny oblouk tecny k plose kapsy i k valci; sousedni prurezy se spoji do uzavrene site.
+export function bossFilletMesh({ R, hwB, hwT, hAt, r, nSide = 34, nCorner = 10, nTop = 6, nArc = 18, eps = 0.05, epsF = 0.01 }) {
+  // eps / epsF: oblouk je o tolik zanoreny do valce / do plochy kapsy, aby se plochy protinaly pod malym uhlem a ne presne tecne
+  // (tecny prunik dava v rezu drobny zub)
+  const xCyl = (y) => Math.sqrt(Math.max(0, R * R - y * y));
+  const xCylE = (y) => Math.sqrt(Math.max(0, (R - eps) ** 2 - y * y));
+  const kx = (x) => (hAt(x + 0.5) - hAt(x - 0.5));          // dh/dx (zaporne: kapsa ke konci klesa)
+  const stations = [];
+  // kazda stanice: bod P na hrane kapsa/valec, vnejsi normala plochy v rovine yz a podil vysky w (z = w * h)
+  const sideSt = (sgn, w) => {
+    const y = sgn * (hwB - (hwB - hwT) * w), xs = xCyl(y), h = hAt(xs), L = Math.hypot(h, hwB - hwT);
+    return { y, z: w * h, xs, w, n: [sgn * h / L, (hwB - hwT) / L] };
+  };
+  const cornerSt = (sgn, f) => {
+    const y = sgn * hwT, xs = xCyl(y), h = hAt(xs), L = Math.hypot(h, hwB - hwT);
+    const a0 = Math.atan2((hwB - hwT) / L, sgn * h / L), a = a0 + (Math.PI / 2 - a0) * f;
+    return { y, z: h, xs, w: 1, n: [Math.cos(a), Math.sin(a)] };
+  };
+  const topSt = (v) => { const y = v * hwT, xs = xCyl(y); return { y, z: hAt(xs), xs, w: 1, n: [0, 1] }; };
+  const w0 = -0.04;                      // zacatek kousek pod podlozkou (pak se orizne)
+  for (let i = 0; i <= nSide; i++) stations.push(sideSt(-1, w0 + (1 - w0) * i / nSide));
+  for (let i = 1; i < nCorner; i++) stations.push(cornerSt(-1, i / nCorner));
+  for (let i = 0; i <= nTop; i++) stations.push(topSt(-1 + 2 * i / nTop));
+  for (let i = nCorner - 1; i >= 1; i--) stations.push(cornerSt(1, i / nCorner));
+  for (let i = nSide; i >= 0; i--) stations.push(sideSt(1, w0 + (1 - w0) * i / nSide));
+
+  const rings = stations.map(({ y, z, xs, w, n }) => {
+    // rovina prurezu: e1 = smer plochy kapsy podel delky (pri stalem podilu vysky), e2 = normala plochy kolma na e1
+    const d1 = [1, 0, kx(xs) * w], l1 = Math.hypot(...d1), e1 = d1.map((v) => v / l1);
+    const n3 = [0, n[0], n[1]], dp = n3[0] * e1[0] + n3[2] * e1[2];
+    const d2 = [n3[0] - dp * e1[0], n3[1], n3[2] - dp * e1[2]], l2 = Math.hypot(...d2), e2 = d2.map((v) => v / l2);
+    // valec v rovine (a, t): bod P + a e1 + t e2 lezi na valci
+    const ac = (t) => (xCylE(y + t * e2[1]) - xs - t * e2[0]) / e1[0];
+    const dist = (c) => {
+      let bt = 0, bd = Infinity;
+      for (let i = 0; i <= 48; i++) { const t = -r + 4 * r * i / 48, d = Math.hypot(c[0] - ac(t), c[1] - t); if (d < bd) { bd = d; bt = t; } }
+      let lo = bt - 4 * r / 48, hi = bt + 4 * r / 48;
+      for (let i = 0; i < 40; i++) { const a = lo + (hi - lo) * 0.382, b = lo + (hi - lo) * 0.618;
+        if (Math.hypot(c[0] - ac(a), c[1] - a) < Math.hypot(c[0] - ac(b), c[1] - b)) hi = b; else lo = a; }
+      const t = (lo + hi) / 2; return [Math.hypot(c[0] - ac(t), c[1] - t), t];
+    };
+    // stred oblouku (u, r): tecny k plose kapsy (t = 0) a ke valci
+    let lo = 0, hi = 3 * r;
+    for (let i = 0; i < 50; i++) { const mid = (lo + hi) / 2; if (dist([mid, r - epsF])[0] < r) lo = mid; else hi = mid; }
+    const u = (lo + hi) / 2, tT = dist([u, r - epsF])[1];
+    let aT = Math.atan2(tT - (r - epsF), ac(tT) - u); const aF = -Math.PI / 2;
+    if (aT - aF > Math.PI) aT -= 2 * Math.PI; if (aF - aT > Math.PI) aT += 2 * Math.PI;
+    const pts2 = [];
+    for (let i = 0; i <= nArc; i++) { const a = aF + (aT - aF) * i / nArc; pts2.push([u + r * Math.cos(a), r - epsF + r * Math.sin(a)]); }
+    pts2.push([ac(tT) - 2.5, tT], [-2.5, -1.5], [u, -1.5]);
+    // zaokrouhleno na float32, aby site (Float32Array) i obalky rohu mely presne stejne body
+    return pts2.map(([a, t]) => [xs + a * e1[0] + t * e2[0], y + t * e2[1], z + a * e1[2] + t * e2[2]].map(Math.fround));
+  });
+  // indexy useku: levy bok | levy roh | vrch | pravy roh | pravy bok (sousedni useky sdileji krajni prurez)
+  const iL = nSide, iT0 = nSide + nCorner, iT1 = iT0 + nTop, iR = iT1 + nCorner, M = rings.length;
+  const strips = [[0, iL], [iT0, iT1], [iR, M - 1]].map(([a, b]) => ringsMesh(rings.slice(a, b + 1)));
+  // roh: pro kazdou dvojici sousednich prurezu konvexni kousky (trojuhelniky z vnitrniho bodu K) spojene obalkou
+  const cornerHulls = [];
+  const K = rings[0].length, iK = K - 2, iW = K - 3, iB = K - 1, nA = K - 3;   // poradi: oblouk (nA bodu), W, K, B
+  for (const [a, b] of [[iL, iT0], [iT1, iR]]) for (let i = a; i < b; i++) {
+    const tri = (rg) => { const out = []; for (let k = 0; k + 1 < nA; k++) out.push([rg[iK], rg[k], rg[k + 1]]);
+      out.push([rg[iK], rg[nA - 1], rg[iW]], [rg[iK], rg[iB], rg[0]]); return out; };
+    const t0 = tri(rings[i]), t1 = tri(rings[i + 1]);
+    for (let k = 0; k < t0.length; k++) cornerHulls.push([...t0[k], ...t1[k]]);
+  }
+  return { strips, cornerHulls, rings };
+}
+
+// uzavrena sit z posloupnosti prurezu (plast + vika), kladne orientovana
+function ringsMesh(rings) {
+  const K = rings[0].length, M = rings.length, verts = [], tris = [];
+  for (const rg of rings) for (const p of rg) verts.push(p[0], p[1], p[2]);
+  const id = (i, j) => i * K + (j % K);
+  for (let i = 0; i + 1 < M; i++) for (let j = 0; j < K; j++) {
+    tris.push(id(i, j), id(i, j + 1), id(i + 1, j + 1), id(i, j), id(i + 1, j + 1), id(i + 1, j));
+  }
+  // vika: vejir z vnitrniho bodu K (predposledni bod prurezu), ze ktereho je videt cely obrys
+  for (const [ri, flip] of [[0, true], [M - 1, false]]) {
+    const c = K - 2;
+    for (let j = c + 1; j < c + K - 1; j++) flip ? tris.push(id(ri, c), id(ri, j + 1), id(ri, j)) : tris.push(id(ri, c), id(ri, j), id(ri, j + 1));
+  }
+  let vol = 0;
+  for (let i = 0; i < tris.length; i += 3) {
+    const a = tris[i] * 3, b = tris[i + 1] * 3, c = tris[i + 2] * 3;
+    vol += verts[a] * (verts[b + 1] * verts[c + 2] - verts[b + 2] * verts[c + 1]) - verts[a + 1] * (verts[b] * verts[c + 2] - verts[b + 2] * verts[c]) + verts[a + 2] * (verts[b] * verts[c + 1] - verts[b + 1] * verts[c]);
+  }
+  if (vol < 0) for (let i = 0; i < tris.length; i += 3) { const t = tris[i + 1]; tris[i + 1] = tris[i + 2]; tris[i + 2] = t; }
+  return { verts: new Float32Array(verts), tris: new Uint32Array(tris) };
 }

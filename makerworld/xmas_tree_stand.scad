@@ -81,7 +81,6 @@ SEG = quality == "draft" ? 40 : quality == "fine" ? 128 : 72;
 THR_N = quality == "draft" ? 24 : quality == "fine" ? 72 : 40;
 ARC_N = quality == "draft" ? 12 : quality == "fine" ? 36 : 20;
 LOFT_STEP = quality == "draft" ? 15 : quality == "fine" ? 4 : 8;
-BOSS_N = quality == "draft" ? 8 : quality == "fine" ? 30 : 14;
 $fn = SEG;
 
 R_IN = P_DIN / 2; WALL = P_WALL; H = P_H; R_OUT = R_IN + WALL;
@@ -173,17 +172,87 @@ module thread(len, grow) {
 }
 
 // ------------------------------------------------------------ center cylinder
-function side_y(x, hw, r1) = let(cy = hw + r1, Rc = R_OUT + r1, xc = sqrt(Rc * Rc - cy * cy), dx = min(r1, max(0, xc - x))) cy - sqrt(max(0, r1 * r1 - dx * dx));
-function fil_top(x, y, r2) = let(sd = norm([x, y]) - R_OUT) sd >= r2 ? 0 : let(s2 = max(0, sd)) r2 - sqrt(max(0, r2 * r2 - (r2 - s2) * (r2 - s2)));
-function boss_sec(x) =
-  let(r1 = 8, r2 = 10, k = (BOSS_H - JOINT_H) / L1, run = (BOSS_W - TOP_W) / 2, h = BOSS_H + (BOSS_FACE - x) * k)
-  concat([for (i = [0:12]) let(uu = i / 12, hw = BOSS_W / 2 - uu * run, y = side_y(x, hw, r1), z = uu * h + (i == 12 ? fil_top(x, y, r2) : 0)) each [[x, y, z], [x, -y, z]]],
-         [for (i = [0:6]) let(y = -TOP_W / 2 * 0.9 + TOP_W * 0.9 * i / 6) [x, y, h + fil_top(x, abs(y), r2)]]);
+// Pocket boss: a sharp trapezoid (same section as the leg) plus a separate continuous fillet into the wall.
+// For every point of the boss outline (left flank, corner, top, corner, right flank) the exact arc tangent to the
+// boss face and to the cylinder is computed in the plane given by the face direction and its normal; neighbouring
+// sections are stitched into one closed polyhedron (as bossFilletMesh in stojan.js).
+KB = (BOSS_H - JOINT_H) / L1; FIL_R = 8; FIL_EPSF = 0.01;
+FIL_EPS = R_OUT * (1 - cos(180 / SEG)) + 0.03;   // arc sinks this much into the boss face / below the faceted wall
+F_SIDE = quality == "draft" ? 14 : quality == "fine" ? 34 : 22;
+F_CORNER = quality == "draft" ? 5 : quality == "fine" ? 10 : 7;
+F_TOP = quality == "draft" ? 3 : quality == "fine" ? 6 : 4;
+F_ARC = quality == "draft" ? 8 : quality == "fine" ? 18 : 12;
+function boss_h(x) = BOSS_H + (BOSS_FACE - x) * KB;
+function xcyl(y, Rr) = sqrt(max(0, Rr * Rr - y * y));
+function boss_sec(x) = let(h = boss_h(x)) [[x, BOSS_W / 2, 0], [x, -BOSS_W / 2, 0], [x, TOP_W / 2, h], [x, -TOP_W / 2, h]];
 module boss() {
-  r1 = 8; r2 = 10; cy = BOSS_W / 2 + r1; Rc = R_OUT + r1; xt = sqrt(Rc * Rc - cy * cy) * R_OUT / Rc; xe = R_OUT + r2 + 0.5;
-  xs = concat([xt - 0.5], [for (i = [0:BOSS_N]) xt + (xe - xt) * (1 - cos(90 * i / BOSS_N))], [BOSS_FACE]);
-  loft([for (x = xs) boss_sec(x)]);
+  xa = sqrt(R_OUT * R_OUT - (BOSS_W / 2 + 1) * (BOSS_W / 2 + 1)) - 2;
+  loft([for (x = steps_x(xa, BOSS_FACE, quality == "draft" ? 6 : 3)) boss_sec(x)]);
+  intersection() { boss_fillet(); translate([0, -100, 0]) cube([R_OUT + 40, 200, 400]); }
 }
+// stations: [y, z, xs, w, n2]  (w = share of the height, n2 = outward face normal in the yz plane)
+HWB = BOSS_W / 2; HWT = TOP_W / 2;
+function st_side(sg, w) = let(y = sg * (HWB - (HWB - HWT) * w), xs = xcyl(y, R_OUT), h = boss_h(xs), L = norm([h, HWB - HWT]))
+  [y, w * h, xs, w, [sg * h / L, (HWB - HWT) / L]];
+function st_corner(sg, f) = let(y = sg * HWT, xs = xcyl(y, R_OUT), h = boss_h(xs), L = norm([h, HWB - HWT]),
+  a0 = atan2((HWB - HWT) / L, sg * h / L), a = a0 + (90 - a0) * f) [y, h, xs, 1, [cos(a), sin(a)]];
+function st_top(v) = let(y = v * HWT, xs = xcyl(y, R_OUT)) [y, boss_h(xs), xs, 1, [0, 1]];
+W0 = -0.04;
+STATIONS = concat(
+  [for (i = [0:F_SIDE]) st_side(-1, W0 + (1 - W0) * i / F_SIDE)],
+  [for (i = [1:F_CORNER - 1]) st_corner(-1, i / F_CORNER)],
+  [for (i = [0:F_TOP]) st_top(-1 + 2 * i / F_TOP)],
+  [for (i = [F_CORNER - 1:-1:1]) st_corner(1, i / F_CORNER)],
+  [for (i = [F_SIDE:-1:0]) st_side(1, W0 + (1 - W0) * i / F_SIDE)]);
+
+// in the section plane (a along e1, t along e2) the cylinder is a = fa(t)
+function fa(F, t) = (xcyl(F[0] + t * F[2][1], R_OUT - FIL_EPS) - F[1] - t * F[2][0]) / F[3][0];
+function dpt(F, c, t) = norm([c[0] - fa(F, t), c[1] - t]);
+function gold(F, c, lo, hi, n) = n == 0 ? (lo + hi) / 2 :
+  let(a = lo + (hi - lo) * 0.382, b = lo + (hi - lo) * 0.618)
+  dpt(F, c, a) < dpt(F, c, b) ? gold(F, c, lo, b, n - 1) : gold(F, c, a, hi, n - 1);
+function nearest_t(F, c) = let(N = 32, ts = [for (i = [0:N]) -FIL_R + 4 * FIL_R * i / N], ds = [for (t = ts) dpt(F, c, t)],
+  m = min(ds), i = search(m, ds)[0], h = 4 * FIL_R / N) gold(F, c, ts[i] - h, ts[i] + h, 30);
+function cdist(F, c) = dpt(F, c, nearest_t(F, c));
+function fit_u(F, lo, hi, n) = n == 0 ? (lo + hi) / 2 :
+  let(mid = (lo + hi) / 2) cdist(F, [mid, FIL_R - FIL_EPSF]) < FIL_R ? fit_u(F, mid, hi, n - 1) : fit_u(F, lo, mid, n - 1);
+function fil_ring(st) =
+  let(y = st[0], z = st[1], xs = st[2], w = st[3], n = st[4],
+      d1 = [1, 0, (boss_h(xs + 0.5) - boss_h(xs - 0.5)) * w], e1 = d1 / norm(d1),
+      n3 = [0, n[0], n[1]], dp = n3 * e1, d2 = n3 - dp * e1, e2 = d2 / norm(d2),
+      F = [y, xs, [e2[0], e2[1]], e1],
+      u = fit_u(F, 0, 3 * FIL_R, 36), c = [u, FIL_R - FIL_EPSF], tT = nearest_t(F, c),
+      aT0 = atan2(tT - c[1], fa(F, tT) - u), aT = aT0 - (-90) > 180 ? aT0 - 360 : (-90) - aT0 > 180 ? aT0 + 360 : aT0,
+      p2 = concat([for (i = [0:F_ARC]) let(a = -90 + (aT + 90) * i / F_ARC) [u + FIL_R * cos(a), c[1] + FIL_R * sin(a)]],
+                  [[fa(F, tT) - 2.5, tT], [-2.5, -1.5], [u, -1.5]]))
+  [for (q = p2) [xs + q[0] * e1[0] + q[1] * e2[0], y + q[1] * e2[1], z + q[0] * e1[2] + q[1] * e2[2]]];
+// flanks and top: closed polyhedra; corners: union of small convex pieces (the inner side of a corner sweep folds)
+module boss_fillet() {
+  rings = [for (st = STATIONS) fil_ring(st)];
+  iL = F_SIDE; iT0 = F_SIDE + F_CORNER; iT1 = iT0 + F_TOP; iR = iT1 + F_CORNER; M = len(rings);
+  ring_solid([for (i = [0:iL]) rings[i]]);
+  ring_solid([for (i = [iT0:iT1]) rings[i]]);
+  ring_solid([for (i = [iR:M - 1]) rings[i]]);
+  K = len(rings[0]); nA = K - 3; iW = K - 3; iK = K - 2; iB = K - 1;
+  for (rg = [[iL, iT0], [iT1, iR]], i = [rg[0]:rg[1] - 1]) {
+    r0 = rings[i]; r1 = rings[i + 1];
+    for (k = [0:nA - 2]) hull_pts([r0[iK], r0[k], r0[k + 1], r1[iK], r1[k], r1[k + 1]]);
+    hull_pts([r0[iK], r0[nA - 1], r0[iW], r1[iK], r1[nA - 1], r1[iW]]);
+    hull_pts([r0[iK], r0[iB], r0[0], r1[iK], r1[iB], r1[0]]);
+  }
+}
+// closed polyhedron through a sequence of rings; caps fanned from the inner point K (second to last), which sees the whole outline
+module ring_solid(rings) {
+  M = len(rings); K = len(rings[0]); c = K - 2;
+  pts = [for (r = rings) each r];
+  side = [for (i = [0:M - 2], j = [0:K - 1]) each [[i * K + j, i * K + (j + 1) % K, (i + 1) * K + (j + 1) % K], [i * K + j, (i + 1) * K + (j + 1) % K, (i + 1) * K + j]]];
+  caps = concat([for (j = [c + 1:c + K - 2]) [c, (j + 1) % K, j % K]], [for (j = [c + 1:c + K - 2]) [(M - 1) * K + c, (M - 1) * K + j % K, (M - 1) * K + (j + 1) % K]]);
+  faces0 = concat(side, caps);
+  vol = sum_list([for (f = faces0) let(a = pts[f[0]], b = pts[f[1]], cc = pts[f[2]]) a * cross(b, cc)]);
+  // OpenSCAD wants faces clockwise seen from outside
+  polyhedron(points = pts, faces = vol > 0 ? [for (f = faces0) [f[0], f[2], f[1]]] : faces0, convexity = 6);
+}
+function sum_list(v, i = 0, acc = 0) = i >= len(v) ? acc : sum_list(v, i + 1, acc + v[i]);
 // base ring lies on a cylinder 3 mm below the surface (not in a plane), so the collar flank starts inside the wall without a notch
 module collar()
   hull_pts(concat([for (k = [0:47]) let(t = 360 * k / 48, yb = (COLLAR_R + 10) * cos(t), Rb = R_OUT - 3) [sqrt(Rb * Rb - yb * yb), yb, SCREW_Z + (COLLAR_R + 19) * sin(t)]],

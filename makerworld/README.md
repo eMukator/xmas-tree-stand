@@ -22,7 +22,7 @@ When a value does not fit the selected printer, it is reduced automatically and 
 
 | Part | Quality Normal | Quality Draft |
 |---|---|---|
-| Center cylinder | ~2 min 20 s | ~1 min |
+| Center cylinder | ~3 min 30 s | ~1 min 15 s |
 | 4 screws + 4 pads | ~1 min 40 s | – |
 | Single screw | ~15 s | – |
 | Legs, pad | 1–2 s | – |
