@@ -184,8 +184,9 @@ module boss() {
   xs = concat([xt - 0.5], [for (i = [0:BOSS_N]) xt + (xe - xt) * (1 - cos(90 * i / BOSS_N))], [BOSS_FACE]);
   loft([for (x = xs) boss_sec(x)]);
 }
+// base ring lies on a cylinder 3 mm below the surface (not in a plane), so the collar flank starts inside the wall without a notch
 module collar()
-  hull_pts(concat([for (k = [0:47]) let(t = 360 * k / 48) [R_OUT - 4, (COLLAR_R + 10) * cos(t), SCREW_Z + (COLLAR_R + 19) * sin(t)]],
+  hull_pts(concat([for (k = [0:47]) let(t = 360 * k / 48, yb = (COLLAR_R + 10) * cos(t), Rb = R_OUT - 3) [sqrt(Rb * Rb - yb * yb), yb, SCREW_Z + (COLLAR_R + 19) * sin(t)]],
                   [for (k = [0:47]) let(t = 360 * k / 48) [COLLAR_END, COLLAR_R * cos(t), SCREW_Z + COLLAR_R * sin(t)]]));
 
 // fillet along a straight edge: full radius r at pFull, shrinking towards pEnd

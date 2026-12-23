@@ -135,8 +135,10 @@ export function makeBuilder(wasm) {
     const flareIn = (x0) => { const r = []; for (let i = 0; i <= 6; i++) { const x = x0 + FLARE * i / 6; r.push(sec(x, LEG_W + (BOSS_W - LEG_W) * (1 - smooth(i / 6)), legH(x))); } return r; };
     function collar() {
       const pts = [];
-      for (let k = 0; k < 48; k++) { const t = 2 * Math.PI * k / 48;
-        pts.push([R_OUT - 4, (COLLAR_R + 10) * Math.cos(t), SCREW_Z + (COLLAR_R + 19) * Math.sin(t)]);
+      // zakladna lezi na valci 3 mm pod povrchem (ne v rovine), aby bok limce vychazel primo ze steny bez zarezu
+      const Rb = R_OUT - 3;
+      for (let k = 0; k < 48; k++) { const t = 2 * Math.PI * k / 48, yb = (COLLAR_R + 10) * Math.cos(t);
+        pts.push([Math.sqrt(Rb * Rb - yb * yb), yb, SCREW_Z + (COLLAR_R + 19) * Math.sin(t)]);
         pts.push([COLLAR_END, COLLAR_R * Math.cos(t), SCREW_Z + COLLAR_R * Math.sin(t)]); }
       return hull(pts);
     }
